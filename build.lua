@@ -44,6 +44,14 @@ else
 		.. ' -DMBEDTLS_LIBRARY="' .. lib .. 'libmbedtls.a" -DMBEDX509_LIBRARY="' .. lib .. 'libmbedx509.a"'
 		.. ' -DMBEDCRYPTO_LIBRARY="' .. lib .. 'libmbedcrypto.a"'
 
+	-- Without CERT_LOCATION, libgit2's mbedTLS backend asks the `openssl` executable for a
+	-- default store and fails the configure when there is none (Termux, Alpine). The real
+	-- store is chosen at runtime (GIT_OPT_SET_SSL_CERT_LOCATIONS in src/init.lua), and baking a
+	-- build machine's path is wrong anyway, so point it at an empty placeholder: libgit2 skips a
+	-- default that does not parse or no longer exists.
+	build:write("no-default-ca.pem", "")
+	mbedArgs = mbedArgs .. ' -DCERT_LOCATION="' .. build.outDir .. '/no-default-ca.pem"'
+
 	build:sh('cmake -S "' .. srcDir .. '" -B "' .. buildDir .. '" -GNinja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DUSE_HTTPS=mbedtls' .. mbedArgs .. ' ' .. gitMin)
 	build:sh('cmake --build "' .. buildDir .. '" --config Release -j$(nproc 2>/dev/null || sysctl -n hw.ncpu)')
 
