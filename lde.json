@@ -2,9 +2,12 @@
 	"name": "git2-sys",
 	"description": "Bindings to git2 for lde.",
 	"authors": ["David Cruz <david@bycruz.dev>"],
-	"version": "0.2.0",
+	"version": "0.2.1",
 	"dependencies": {
-		"mbedtls-sys": { "git": "https://github.com/lde-org/mbedtls-sys.git", "optional": true }
+		"mbedtls-sys": {
+			"git": "https://github.com/lde-org/mbedtls-sys.git",
+			"optional": true
+		}
 	},
 	"features": {
 		"unix": ["mbedtls-sys"]
