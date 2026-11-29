@@ -1,3 +1,9 @@
+-- build.lua — libgit2 for lde.
+--
+-- Every non-Windows target links the static mbedTLS built by the optional
+-- mbedtls-sys dependency. curl-sys links the same archives, so the final lde
+-- image carries one mbedTLS copy. Windows keeps libgit2's WinHTTP backend.
+
 local build = require("lde-build")
 
 local isWindows = jit.os == "Windows"
@@ -19,19 +25,10 @@ local buildDir = srcDir .. "/build"
 ---@format disable-next
 local gitMin = "-DBUILD_TESTS=OFF -DBUILD_CLI=OFF -DUSE_SSH=OFF -DUSE_GSSAPI=OFF -DUSE_NTLMCLIENT=OFF -DREGEX_BACKEND=builtin -DUSE_HTTP_PARSER=builtin -DUSE_BUNDLED_ZLIB=ON -DCMAKE_C_FLAGS=-g0"
 
-local https
 if isWindows then
-	https = "WinHTTP"
-elseif isMac then
-	https = "SecureTransport"
-else
-	https = "OpenSSL"
-end
+	build:sh('cmake -S "' .. srcDir .. '" -B "' .. buildDir .. '" -GNinja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DUSE_HTTPS=WinHTTP ' .. gitMin)
+	build:sh('cmake --build "' .. buildDir .. '" --config Release')
 
-build:sh('cmake -S "' .. srcDir .. '" -B "' .. buildDir .. '" -GNinja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DUSE_HTTPS=' .. https .. ' ' .. gitMin)
-build:sh('cmake --build "' .. buildDir .. '" --config Release' .. (isWindows and "" or " -j$(nproc)"))
-
-if isWindows then
 	-- The pinned libgit2 names its shared library libgit2.dll. Multi-config
 	-- generators (Ninja Multi-Config, Visual Studio) emit it under
 	-- build/Release/; single-config ones (MinGW Makefiles) under build/.
@@ -39,13 +36,25 @@ if isWindows then
 		and "libgit2/build/Release/libgit2.dll"
 		or "libgit2/build/libgit2.dll"
 	build:copy(dll, libName)
-elseif isMac then
-	build:copy("libgit2/build/libgit2.dylib", libName)
-	build:sh('strip -x -o "' .. build.outDir .. '/' .. libName .. '.stripped" "' .. build.outDir .. '/' .. libName .. '"')
-	build:move(libName .. '.stripped', libName)
 else
-	build:copy("libgit2/build/libgit2.so", libName)
-	local stripEhFrame = (build.target or ""):find("musl", 1, true) and "" or " --remove-section=.eh_frame --remove-section=.eh_frame_hdr"
-	build:sh('strip --strip-unneeded' .. stripEhFrame .. ' -o "' .. build.outDir .. '/' .. libName .. '.stripped" "' .. build.outDir .. '/' .. libName .. '"')
-	build:move(libName .. '.stripped', libName)
+	-- Built once by mbedtls-sys, the same archives curl-sys links.
+	local dep = build:dependency("mbedtls-sys")
+	local lib = dep .. "/lib/"
+	local mbedArgs = ' -DMBEDTLS_INCLUDE_DIR="' .. dep .. '/include"'
+		.. ' -DMBEDTLS_LIBRARY="' .. lib .. 'libmbedtls.a" -DMBEDX509_LIBRARY="' .. lib .. 'libmbedx509.a"'
+		.. ' -DMBEDCRYPTO_LIBRARY="' .. lib .. 'libmbedcrypto.a"'
+
+	build:sh('cmake -S "' .. srcDir .. '" -B "' .. buildDir .. '" -GNinja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DUSE_HTTPS=mbedtls' .. mbedArgs .. ' ' .. gitMin)
+	build:sh('cmake --build "' .. buildDir .. '" --config Release -j$(nproc 2>/dev/null || sysctl -n hw.ncpu)')
+
+	if isMac then
+		build:copy("libgit2/build/libgit2.dylib", libName)
+		build:sh('strip -x -o "' .. build.outDir .. '/' .. libName .. '.stripped" "' .. build.outDir .. '/' .. libName .. '"')
+		build:move(libName .. '.stripped', libName)
+	else
+		build:copy("libgit2/build/libgit2.so", libName)
+		local stripEhFrame = (build.target or ""):find("musl", 1, true) and "" or " --remove-section=.eh_frame --remove-section=.eh_frame_hdr"
+		build:sh('strip --strip-unneeded' .. stripEhFrame .. ' -o "' .. build.outDir .. '/' .. libName .. '.stripped" "' .. build.outDir .. '/' .. libName .. '"')
+		build:move(libName .. '.stripped', libName)
+	end
 end

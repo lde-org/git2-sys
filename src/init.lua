@@ -87,6 +87,7 @@ ffi.cdef [[
   const git_error *git_error_last(void);
   int  git_libgit2_init(void);
   int  git_libgit2_shutdown(void);
+  int  git_libgit2_opts(int opt, ...);
 
   int  git_fetch_options_init(git_fetch_options *opts, unsigned int version);
   int  git_clone_options_init(git_clone_options *opts, unsigned int version);
@@ -174,6 +175,86 @@ local libName = jit.os == "Windows" and "git2.dll" or (jit.os == "OSX" and "libg
 
 local lib = ffi.load(here .. libName)
 lib.git_libgit2_init()
+
+-- libgit2's mbedTLS backend starts with no CA store: it loads certificates only
+-- from a path baked in at build time (GIT_DEFAULT_CERT_LOCATION, none here) or
+-- from GIT_OPT_SET_SSL_CERT_LOCATIONS. Pick the machine's store at runtime with
+-- the same candidates curl-sys's applyCa uses, so a cross build never bakes the
+-- build machine's /etc/ssl into the binary.
+
+---@param path string
+---@return boolean
+local function isFile(path)
+	local file = io.open(path, "rb")
+	if file == nil then return false end
+	local readable = file:read(1) ~= nil
+	file:close()
+	return readable
+end
+
+---@param path string
+---@return boolean
+local function isDir(path)
+	local file = io.open(path, "rb")
+	if file == nil then return false end
+	file:close()
+	return true
+end
+
+if jit.os ~= "Windows" then
+	local ANDROID_CA_DIRS = { "/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts" }
+	local CA_FILE_CANDIDATES = {
+		"/etc/ssl/certs/ca-certificates.crt",
+		"/etc/pki/tls/certs/ca-bundle.crt",
+		"/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+		"/usr/local/share/certs/ca-root-nss.crt",
+		"/etc/ssl/ca-bundle.pem",
+		"/etc/ssl/cert.pem",
+	}
+
+	local isAndroid = rawget(_G, "LDE_ANDROID_APP") ~= nil or os.getenv("ANDROID_ROOT") ~= nil
+		or isDir(ANDROID_CA_DIRS[1]) or isDir(ANDROID_CA_DIRS[2])
+
+	local caFile
+	local caPath
+	local envFile = os.getenv("CURL_CA_BUNDLE")
+	if envFile == nil or envFile == "" then envFile = os.getenv("SSL_CERT_FILE") end
+	local envDir = os.getenv("CURL_CA_PATH")
+	if envDir == nil or envDir == "" then envDir = os.getenv("SSL_CERT_DIR") end
+
+	if envFile ~= nil and isFile(envFile) then
+		caFile = envFile
+	elseif isAndroid then
+		for _, dir in ipairs(ANDROID_CA_DIRS) do
+			if isDir(dir) then
+				caPath = dir
+				break
+			end
+		end
+	else
+		for _, candidate in ipairs(CA_FILE_CANDIDATES) do
+			if isFile(candidate) then
+				caFile = candidate
+				break
+			end
+		end
+
+		if caFile == nil then
+			if envDir ~= nil and isDir(envDir) then
+				caPath = envDir
+			elseif isDir("/etc/ssl/certs") then
+				caPath = "/etc/ssl/certs"
+			end
+		end
+	end
+
+	-- GIT_OPT_SET_SSL_CERT_LOCATIONS = 12 in git_libgit2_opt_t.
+	if caFile ~= nil then
+		lib.git_libgit2_opts(12, caFile, ffi.cast("const char *", nil))
+	elseif caPath ~= nil then
+		lib.git_libgit2_opts(12, ffi.cast("const char *", nil), caPath)
+	end
+end
 
 -- phantom types
 
