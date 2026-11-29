@@ -7,7 +7,6 @@ local isWindows = sep == "\\"
 local tmpBase = (os.getenv("TEMP") or os.getenv("TMPDIR") or "/tmp") .. sep .. "git2-sys-test-" .. tostring(os.time())
 
 ---@param suffix string
----@return string
 local function mkTmp(suffix)
 	local dir = tmpBase .. suffix
 	if isWindows then
@@ -44,12 +43,11 @@ local function addCommit(dir, filename, msg)
 end
 
 ---@param dir string
----@return string
 local function headSha(dir)
 	local h = assert(io.popen('git -C "' .. dir .. '" rev-parse HEAD'))
 	local sha = h:read("*l")
 	h:close()
-	return sha
+	return assert(sha)
 end
 
 test.it("init creates a non-bare repo", function()
@@ -85,7 +83,7 @@ test.it("discover finds the enclosing repo from a nested directory", function()
 	test.equal(repoPath, repo:path())
 	repo:free()
 	-- the discovered path is itself openable
-	local found = git2.open(repoPath)
+	local found = git2.open(assert(repoPath))
 	test.equal(found:isBare(), false)
 	test.truthy(found:workdir())
 	found:free()
@@ -122,7 +120,7 @@ test.it("commitLookup returns correct metadata", function()
 	local dir = mkTmp("meta")
 	mkCommit(dir, "hello world")
 	local repo = git2.open(dir)
-	local sha = repo:head()
+	local sha = assert(repo:head())
 	local c = repo:commitLookup(sha)
 	test.equal(c.id, sha)
 	test.truthy(c.summary:find("hello world"))
@@ -266,6 +264,7 @@ test.it("clone progress callback fires with valid stats", function()
 			received_objects = tonumber(stats.received_objects),
 			received_bytes = tonumber(stats.received_bytes)
 		}
+		return nil
 	end)
 	test.truthy(repo, "clone should succeed")
 	test.truthy(#calls > 0, "progress callback should fire at least once")
@@ -278,7 +277,7 @@ end)
 test.it("clone progress returning true cancels the clone", function()
 	local dir = mkTmp("clone-cancel") .. sep .. "repo"
 	local cancelled = false
-	local repo, err = git2.clone("https://github.com/lde-org/git2-sys", dir, nil, nil, function()
+	local repo = git2.clone("https://github.com/lde-org/git2-sys", dir, nil, nil, function()
 		cancelled = true
 		return true
 	end)
@@ -297,6 +296,7 @@ test.it("fetch progress callback fires with valid stats", function()
 		fired = true
 		test.truthy(stats.total_objects > 0)
 		test.truthy(stats.received_bytes > 0)
+		return nil
 	end)
 	test.truthy(ok, err)
 	-- note: callback may not fire if fetch is already up-to-date

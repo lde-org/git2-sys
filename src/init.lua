@@ -343,6 +343,7 @@ local state = {
 -- Commit — ffi object wrapping git_commit*
 
 ---@class git2.Commit: ffi.cdata*
+---@field ptr ffi.ptr<git_commit>?
 ---@field id string
 ---@field message string
 ---@field summary string
@@ -353,6 +354,7 @@ local state = {
 
 local Commit = ffi.metatype("git2_commit_t", {
 	__index = function(self, key)
+		---@cast self git2.Commit
 		local c = self.ptr
 		---@format disable-next
 		if     key == "id"        then return oidStr(lib.git_commit_id(c))
@@ -370,8 +372,10 @@ local Commit = ffi.metatype("git2_commit_t", {
 		end
 	end,
 	__gc = function(self)
-		if state.alive and self.ptr ~= nil then
-			lib.git_commit_free(self.ptr)
+		---@cast self git2.Commit
+		local ptr = self.ptr
+		if state.alive and ptr ~= nil then
+			lib.git_commit_free(ptr)
 			self.ptr = nil
 		end
 	end
@@ -380,20 +384,23 @@ local Commit = ffi.metatype("git2_commit_t", {
 -- Repo — ffi object wrapping git_repository*
 
 ---@class git2.Repo: ffi.cdata*
+---@field ptr ffi.ptr<git_repository>?
 local RepoMethods = {}
 
 local Repo = ffi.metatype("git2_repo_t", {
 	__index = RepoMethods,
 	__gc = function(self)
-		if state.alive and self.ptr ~= nil then
-			lib.git_repository_free(self.ptr)
+		---@cast self git2.Repo
+		local ptr = self.ptr
+		if state.alive and ptr ~= nil then
+			lib.git_repository_free(ptr)
 			self.ptr = nil
 		end
 	end
 })
 
 function RepoMethods:path()
-	return ffi.string(lib.git_repository_path(self.ptr))
+	return ffi.string(assert(lib.git_repository_path(self.ptr)))
 end
 
 function RepoMethods:workdir()
@@ -503,7 +510,7 @@ end
 
 ---@param remoteName string
 ---@param depth integer? 1 for shallow, nil for full history
----@param progress fun(info: git2.ffi.Progress)?
+---@param progress (fun(info: ffi.ptr<git_indexer_progress>): boolean?)?
 ---@return true?, string?
 function RepoMethods:fetch(remoteName, depth, progress)
 	local rmt = RemotePtr()
@@ -517,8 +524,9 @@ function RepoMethods:fetch(remoteName, depth, progress)
 		lib.git_fetch_options_init(fopts, 1)
 		if depth then fopts.depth = depth end
 		if progress then
+			local cb = assert(progress)
 			prog_cb = ffi.cast("int (*)(const git_indexer_progress *, void *)", function(stats, _)
-				return progress(stats) and -1 or 0
+				return (cb(stats) and -1 or 0) --[[@as number]]
 			end)
 			fopts.callbacks.transfer_progress = prog_cb
 		end
@@ -533,7 +541,7 @@ function RepoMethods:fetch(remoteName, depth, progress)
 end
 
 ---@param depth integer? 1 for shallow submodule fetch, nil for full history
----@param progress fun(info: git2.Progress)?
+---@param progress (fun(info: ffi.ptr<git_indexer_progress>): boolean?)?
 ---@return true?, string?
 function RepoMethods:updateSubmodules(depth, progress)
 	local opts = SubmoduleUpdateOptions()
@@ -542,8 +550,9 @@ function RepoMethods:updateSubmodules(depth, progress)
 
 	local prog_cb = nil
 	if progress then
+		local cb = assert(progress)
 		prog_cb = ffi.cast("int (*)(const git_indexer_progress *, void *)", function(stats, _)
-			return progress(stats) and -1 or 0
+			return (cb(stats) and -1 or 0) --[[@as number]]
 		end)
 		opts.fetch_opts.callbacks.transfer_progress = prog_cb
 	end
@@ -595,7 +604,7 @@ function RepoMethods:checkout(ref)
 	if code ~= 0 then return nil, git_err() end
 
 	local oid = Oid()
-	ffi.copy(oid, lib.git_object_id(op[0]), ffi.sizeof("git_oid"))
+	ffi.copy(oid, lib.git_object_id(op[0]), assert(ffi.sizeof("git_oid")))
 	lib.git_object_free(op[0])
 
 	code = lib.git_repository_set_head_detached(self.ptr, oid)
@@ -662,7 +671,7 @@ function git2.discover(startPath, acrossFs, ceilingDirs)
 	local code = lib.git_repository_discover(buf, startPath, acrossFs and 1 or 0, ceilingDirs)
 	if code ~= 0 then return nil, git_err() end
 
-	local repoPath = ffi.string(buf.ptr)
+	local repoPath = ffi.string(assert(buf.ptr))
 	lib.git_buf_dispose(buf)
 	return repoPath
 end
@@ -681,7 +690,7 @@ end
 ---@param path string
 ---@param branch string?
 ---@param depth integer? 1 for shallow clone, nil for full history
----@param progress fun(info: git2.ffi.Progress)?
+---@param progress (fun(info: ffi.ptr<git_indexer_progress>): boolean?)?
 ---@return git2.Repo?, string?
 function git2.clone(url, path, branch, depth, progress)
 	local rp = RepositoryPtr()
@@ -694,8 +703,9 @@ function git2.clone(url, path, branch, depth, progress)
 		if branch then o.checkout_branch = branch end
 		if depth then o.fetch_opts.depth = depth end
 		if progress then
+			local cb = assert(progress)
 			prog_cb = ffi.cast("int (*)(const git_indexer_progress *, void *)", function(stats, _)
-				return progress(stats) and -1 or 0
+				return (cb(stats) and -1 or 0) --[[@as number]]
 			end)
 			o.fetch_opts.callbacks.transfer_progress = prog_cb
 		end
@@ -738,7 +748,7 @@ function git2.lsRemote(url, ref)
 		for i = 0, n - 1 do
 			local head = heads[i]
 			if head ~= nil then
-				local name = ffi.string(head.name)
+				local name = ffi.string(assert(head.name))
 				if name == ref then
 					local sha = oidStr(head.oid)
 					lib.git_remote_disconnect(rmt[0])
@@ -756,7 +766,7 @@ function git2.lsRemote(url, ref)
 	for i = 0, n - 1 do
 		local head = heads[i]
 		if head ~= nil then
-			local name = ffi.string(head.name)
+			local name = ffi.string(assert(head.name))
 			local sha = oidStr(head.oid)
 			result[name] = sha
 		end
