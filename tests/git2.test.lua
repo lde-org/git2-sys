@@ -22,11 +22,12 @@ local null = isWindows and ">nul 2>&1" or ">>/dev/null 2>&1"
 ---@param dir string
 ---@param msg string
 local function mkCommit(dir, msg)
-	local touch = isWindows and ('type nul > "' .. dir .. sep .. 'f"') or ('touch "' .. dir .. '/f"')
 	os.execute('git -C "' .. dir .. '" init ' .. null)
 	os.execute('git -C "' .. dir .. '" config user.email "t@t.com"')
 	os.execute('git -C "' .. dir .. '" config user.name "T"')
-	os.execute(touch)
+	-- Who signs all commits would be asked for a passphrase, which nobody sees here.
+	os.execute('git -C "' .. dir .. '" config commit.gpgsign false')
+	assert(io.open(dir .. sep .. "f", "ab")):close()
 	os.execute('git -C "' .. dir .. '" add f ' .. null)
 	os.execute('git -C "' .. dir .. '" commit -m "' .. msg .. '" ' .. null)
 end
