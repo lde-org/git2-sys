@@ -28,7 +28,11 @@ local srcDir = build.outDir .. "/libgit2"
 local buildDir = srcDir .. "/build"
 
 ---@format disable-next
-local gitMin = "-DBUILD_TESTS=OFF -DBUILD_CLI=OFF -DUSE_SSH=OFF -DUSE_GSSAPI=OFF -DUSE_NTLMCLIENT=OFF -DREGEX_BACKEND=builtin -DUSE_HTTP_PARSER=builtin -DUSE_BUNDLED_ZLIB=ON -DCMAKE_C_FLAGS=-g0"
+local gitMin = "-DBUILD_TESTS=OFF -DBUILD_CLI=OFF -DUSE_SSH=OFF -DUSE_GSSAPI=OFF -DUSE_NTLMCLIENT=OFF -DREGEX_BACKEND=builtin -DUSE_HTTP_PARSER=builtin -DUSE_BUNDLED_ZLIB=ON"
+
+-- libgit2 is compiled as C90, but the headers of newer Android NDKs need `inline`.
+local isAndroid = (build.target or ""):find("android", 1, true) ~= nil
+gitMin = gitMin .. ' "-DCMAKE_C_FLAGS=-g0' .. (isAndroid and " -Dinline=__inline__" or "") .. '"'
 
 if isWindows then
 	build:sh('cmake -S "' .. srcDir .. '" -B "' .. buildDir .. '" ' .. GENERATOR .. ' -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DUSE_HTTPS=WinHTTP ' .. gitMin)
