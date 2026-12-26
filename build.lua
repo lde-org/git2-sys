@@ -6,6 +6,11 @@
 
 local build = require("lde-build")
 
+-- lde locks in what a build starts, and ninja does not work like that on Windows: it cannot open its own pipes.
+local GENERATOR = jit.os == "Windows" and '-G "MinGW Makefiles" -DCMAKE_MAKE_PROGRAM="%MAKE%"' or "-GNinja"
+-- Without a number, make starts everything at once.
+local PARALLEL = jit.os == "Windows" and " --parallel %NUMBER_OF_PROCESSORS%" or " --parallel"
+
 local isWindows = jit.os == "Windows"
 local isMac = jit.os == "OSX"
 local libName = isWindows and "git2.dll" or (isMac and "libgit2.dylib" or "libgit2.so")
@@ -26,8 +31,8 @@ local buildDir = srcDir .. "/build"
 local gitMin = "-DBUILD_TESTS=OFF -DBUILD_CLI=OFF -DUSE_SSH=OFF -DUSE_GSSAPI=OFF -DUSE_NTLMCLIENT=OFF -DREGEX_BACKEND=builtin -DUSE_HTTP_PARSER=builtin -DUSE_BUNDLED_ZLIB=ON -DCMAKE_C_FLAGS=-g0"
 
 if isWindows then
-	build:sh('cmake -S "' .. srcDir .. '" -B "' .. buildDir .. '" -GNinja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DUSE_HTTPS=WinHTTP ' .. gitMin)
-	build:sh('cmake --build "' .. buildDir .. '" --config Release')
+	build:sh('cmake -S "' .. srcDir .. '" -B "' .. buildDir .. '" ' .. GENERATOR .. ' -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DUSE_HTTPS=WinHTTP ' .. gitMin)
+	build:sh('cmake --build "' .. buildDir .. '" --config Release' .. PARALLEL)
 
 	-- The pinned libgit2 names its shared library libgit2.dll. Multi-config
 	-- generators (Ninja Multi-Config, Visual Studio) emit it under
@@ -52,7 +57,7 @@ else
 	build:write("no-default-ca.pem", "")
 	mbedArgs = mbedArgs .. ' -DCERT_LOCATION="' .. build.outDir .. '/no-default-ca.pem"'
 
-	build:sh('cmake -S "' .. srcDir .. '" -B "' .. buildDir .. '" -GNinja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DUSE_HTTPS=mbedtls' .. mbedArgs .. ' ' .. gitMin)
+	build:sh('cmake -S "' .. srcDir .. '" -B "' .. buildDir .. '" ' .. GENERATOR .. ' -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DUSE_HTTPS=mbedtls' .. mbedArgs .. ' ' .. gitMin)
 	build:sh('cmake --build "' .. buildDir .. '" --config Release -j$(nproc 2>/dev/null || sysctl -n hw.ncpu)')
 
 	if isMac then
