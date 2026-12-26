@@ -160,6 +160,7 @@ ffi.cdef [[
 
   int  git_checkout_options_init(git_checkout_options *opts, unsigned int version);
   int  git_checkout_head(git_repository *repo, const git_checkout_options *opts);
+  int  git_checkout_tree(git_repository *repo, const git_object *treeish, const git_checkout_options *opts);
   int  git_repository_set_head_detached(git_repository *repo, const git_oid *commitish);
 
   int  git_reset(git_repository *repo, const git_object *target, int reset_type, const git_checkout_options *checkout_opts);
@@ -604,28 +605,24 @@ function RepoMethods:currentBranch()
 	return name
 end
 
+--- Makes the files those of a commit, and detaches HEAD to it. Fails if that would overwrite changes.
 ---@param ref string
 ---@return true?, string?
 function RepoMethods:checkout(ref)
-	local op = ObjectPtr()
-	local code = lib.git_revparse_single(op, self.ptr, ref)
-	if code ~= 0 then return nil, git_err() end
-
-	local oid = Oid()
-	ffi.copy(oid, lib.git_object_id(op[0]), assert(ffi.sizeof("git_oid")))
-	lib.git_object_free(op[0])
-
-	code = lib.git_repository_set_head_detached(self.ptr, oid)
-	if code ~= 0 then return nil, git_err() end
-
 	local opts = CheckoutOptions()
-	code = lib.git_checkout_options_init(opts, 1)
-	if code ~= 0 then return nil, git_err() end
+	if lib.git_checkout_options_init(opts, 1) ~= 0 then return nil, git_err() end
 	opts.checkout_strategy = 1 -- GIT_CHECKOUT_SAFE
 
-	code = lib.git_checkout_head(self.ptr, opts)
-	if code ~= 0 then return nil, git_err() end
+	local op = ObjectPtr()
+	if lib.git_revparse_single(op, self.ptr, ref) ~= 0 then return nil, git_err() end
+	local oid = Oid()
+	ffi.copy(oid, lib.git_object_id(op[0]), assert(ffi.sizeof("git_oid")))
 
+	-- The files first: once HEAD is there, libgit2 takes the old files for changes of the user and keeps them.
+	local code = lib.git_checkout_tree(self.ptr, op[0], opts)
+	lib.git_object_free(op[0])
+	if code == 0 then code = lib.git_repository_set_head_detached(self.ptr, oid) end
+	if code ~= 0 then return nil, git_err() end
 	return true
 end
 

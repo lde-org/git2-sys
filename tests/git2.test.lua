@@ -182,6 +182,36 @@ test.it("remoteUrl returns the configured origin URL", function()
 	repo:free()
 end)
 
+test.it("checkout writes the files of the commit", function()
+	local dir = mkTmp("checkout-files")
+	local file = dir .. sep .. "f"
+	local function write(text)
+		local handle = assert(io.open(file, "wb"))
+		handle:write(text)
+		handle:close()
+	end
+	local function read()
+		local handle = assert(io.open(file, "rb"))
+		local text = handle:read("*a")
+		handle:close()
+		return text
+	end
+	write("one")
+	mkCommit(dir, "first")
+	local repo = assert(git2.open(dir))
+	local first = assert(repo:revparse("HEAD"))
+	write("two")
+	mkCommit(dir, "second")
+
+	test.truthy(repo:checkout(first))
+	test.equal(read(), "one")
+	test.equal(repo:revparse("HEAD"), first)
+
+	write("mine")
+	test.falsy(repo:checkout("master") or repo:checkout("main"), "changes are not overwritten")
+	test.equal(read(), "mine")
+end)
+
 test.it("checkout detaches HEAD to the requested SHA", function()
 	local dir = mkTmp("checkout")
 	mkCommit(dir, "first")
