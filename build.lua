@@ -13,7 +13,7 @@ local PARALLEL = jit.os == "Windows" and " --parallel %NUMBER_OF_PROCESSORS%" or
 
 local isWindows = jit.os == "Windows"
 local isMac = jit.os == "OSX"
-local libName = isWindows and "git2.dll" or (isMac and "libgit2.dylib" or "libgit2.so")
+local libName = isWindows and "libgit2.dll" or (isMac and "libgit2.dylib" or "libgit2.so")
 
 local commit = "1888a166e43420b2a5f93f104f2a99ec049b073c"
 local url = "https://github.com/libgit2/libgit2/archive/" .. commit .. ".tar.gz"

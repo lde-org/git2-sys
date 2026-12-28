@@ -171,10 +171,8 @@ ffi.cdef [[
   typedef struct { git_repository *ptr; } git2_repo_t;
 ]]
 
-local here = debug.getinfo(1, "S").source:sub(2):match("(.*[/\\])") or ""
-local libName = jit.os == "Windows" and "git2.dll" or (jit.os == "OSX" and "libgit2.dylib" or "libgit2.so")
-
-local lib = ffi.load(here .. libName)
+-- A file on package.cpath, like any module, and a part of the program once that is compiled.
+local lib = ffi.load(package.searchpath("git2-sys.libgit2", package.cpath) or "git2-sys.libgit2")
 lib.git_libgit2_init()
 
 -- libgit2's mbedTLS backend starts with no CA store: it loads certificates only
